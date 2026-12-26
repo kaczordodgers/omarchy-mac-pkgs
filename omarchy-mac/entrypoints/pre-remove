@@ -2,11 +2,12 @@
 
 # omarchy-lifecycle-dispatch pre-remove <app>, run as the user before a
 # remover takes <app>'s packages away: it undoes what post-install <app>
-# added. For Steam that is the FEX launcher, which depends on Steam, and the
-# desktop entry the launcher wrote for the user (one the user changed to run
-# something else stays), and the x86 Steam client FEX ran, which the remover's
-# own Steam cleanup does not know. Aurora's Steam keeps its client and games in
-# a folder of its own, which goes too. Nothing to undo is a success.
+# added. For Steam that is the FEX launcher, which goes in one step with the
+# Steam it depends on, and the desktop entry the launcher wrote for the user
+# (one the user changed to run something else stays), and the x86 Steam client
+# FEX ran, which the remover's own Steam cleanup does not know. Aurora's Steam
+# keeps its client and games in a folder of its own, which goes too. Nothing
+# to undo is a success.
 
 set -euo pipefail
 
@@ -22,13 +23,7 @@ fi
 export HOME
 # Called directly, it re-checks the platform as the setup commands do.
 if [[ $1 == "steam" ]] && omarchy-hw-apple-silicon; then
-  omarchy-pkg-drop omarchy-steam-fex
-  desktop=$HOME/.local/share/applications/steam.desktop
-  if [[ -f $desktop && ! -L $desktop ]] && grep -q 'omarchy-launch-steam' "$desktop"; then
-    rm -f -- "$desktop"
-  fi
-  # The remover stops Steam only after this hook, and a running Steam would
-  # write its data back.
+  # A running Steam would write its data back.
   steam_processes='steam|steamwebhelper'
   if pkill -u "$EUID" -x "$steam_processes"; then
     for ((i = 0; i < 50; i++)); do
@@ -36,6 +31,13 @@ if [[ $1 == "steam" ]] && omarchy-hw-apple-silicon; then
       sleep 0.2
     done
     pkill -KILL -u "$EUID" -x "$steam_processes" || true
+  fi
+  # Both packages go in one step before any data, as on a PC: when sudo or
+  # pacman refuses, the games stay.
+  omarchy-pkg-drop omarchy-steam-fex steam
+  desktop=$HOME/.local/share/applications/steam.desktop
+  if [[ -f $desktop && ! -L $desktop ]] && grep -q 'omarchy-launch-steam' "$desktop"; then
+    rm -f -- "$desktop"
   fi
   state=${XDG_STATE_HOME:-$HOME/.local/state}
   rm -rf -- "$HOME/.local/share/fex-steam" \

@@ -85,7 +85,7 @@ printf '[Desktop Entry]\nExec=omarchy-launch-steam %%U\n' >"$desktop"
 mkdir -p "$HOME/.local/share/fex-steam/steam-launcher"
 : >"$CALLS"
 "$pre" steam
-[[ $(<"$CALLS") == 'omarchy-pkg-drop omarchy-steam-fex' && ! -e $desktop && ! -e $HOME/.local/share/fex-steam ]] ||
+[[ $(<"$CALLS") == 'omarchy-pkg-drop omarchy-steam-fex steam' && ! -e $desktop && ! -e $HOME/.local/share/fex-steam ]] ||
   fail "pre-remove steam drops the launcher, the desktop entry it wrote and FEX's Steam client" "$(cat "$CALLS")"
 printf '[Desktop Entry]\nExec=my-steam %%U\n' >"$desktop"
 "$pre" steam
@@ -120,6 +120,12 @@ XDG_STATE_HOME="$work/state" "$pre" steam
 mkdir -p "$HOME/.local/share/Steam-ARM64"
 "$pre" firefox
 if FAIL_STATUS=1 "$pre" steam 2>/dev/null; then fail 'a failed launcher removal stops the removal'; fi
+# sudo or pacman can refuse Steam itself after the launcher went
+cp "$work/bin/omarchy-pkg-drop" "$work/pkg-drop"
+printf '#!/bin/bash\n[[ " $* " != *" steam "* ]]\n' >"$work/bin/omarchy-pkg-drop"
+"$pre" steam 2>/dev/null || true
+[[ -d $HOME/.local/share/Steam-ARM64 ]] || fail 'the games stay when Steam itself is not removed'
+mv "$work/pkg-drop" "$work/bin/omarchy-pkg-drop"
 [[ -d $HOME/.local/share/Steam-ARM64 ]] || fail 'the games stay for another app and when the removal stops'
 pass "pre-remove steam stops Steam, then removes the client and games of Aurora's Steam"
 
