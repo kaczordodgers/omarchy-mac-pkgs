@@ -24,7 +24,13 @@ cmp -s "$limine_efi" "$target" && exit 0
 # half-written, and a Mac that loses power keeps GRUB or gets whole Limine.
 mkdir -p "$esp/EFI/BOOT" &&
   install -m600 "$limine_efi" "$target.new" &&
-  sync -f "$target.new" || { rm -f "$target.new"; echo "omarchy-mac-limine-deploy: could not stage Limine on $esp" >&2; exit 1; }
+  sync "$target.new" || { rm -f "$target.new"; echo "omarchy-mac-limine-deploy: could not stage Limine on $esp" >&2; exit 1; }
+# On FAT the rename frees the old loader's clusters and the slot's entry is
+# written separately. Holding the old file open keeps its clusters taken until
+# the entry is on the disk.
+if [[ -f $target ]]; then
+  exec {held}<"$target" || { rm -f "$target.new"; echo "omarchy-mac-limine-deploy: could not open $target" >&2; exit 1; }
+fi
 mv -f "$target.new" "$target" || { rm -f "$target.new"; echo "omarchy-mac-limine-deploy: could not write $target" >&2; exit 1; }
-sync -f "$target" || true
+sync "${target%/*}" && sync "$target" || { echo "omarchy-mac-limine-deploy: could not sync $target" >&2; exit 1; }
 echo "Limine updated on $target"
