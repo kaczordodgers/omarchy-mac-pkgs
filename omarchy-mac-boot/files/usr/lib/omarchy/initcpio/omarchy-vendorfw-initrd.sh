@@ -4,8 +4,8 @@
 # Does not overlay sysroot; omarchy-vendorfw.service still copies onto
 # the unlocked root after sysroot.mount.
 #
-# Missing ESP or firmware.cpio is loud and recorded, but this helper
-# still exits 0: a blocked passphrase prompt is worse than a trackpad
+# Missing ESP, or a missing or damaged firmware.cpio, is loud and recorded,
+# but this helper still exits 0: a blocked passphrase prompt is worse than a trackpad
 # without firmware (the keyboard needs none). The late unit and a boot
 # check can read /run/omarchy-vendorfw-initrd.status.
 set -eu
@@ -24,7 +24,7 @@ fi
 # the late unit and the boot check read.
 log_missing() {
     printf 'omarchy-vendorfw-initrd: %s; continuing so the passphrase prompt is not blocked\n' "$1" >&2
-    printf 'missing\n' >"$status"
+    printf '%s\n' "${2:-missing}" >"$status"
     exit 0
 }
 
@@ -80,7 +80,14 @@ fi
 
 mkdir -p "$extract"
 mount -t tmpfs -o mode=0755 omarchy-vendorfw-extract "$extract"
-(cd "$extract" && cpio -i <"$mnt/vendorfw/firmware.cpio")
+# An ESP left mounted read-only here would follow /run into the new root, and
+# /boot/efi would then come up read-only too.
+if ! (cd "$extract" && cpio -i <"$mnt/vendorfw/firmware.cpio"); then
+    umount "$mnt"
+    umount "$extract"
+    rmdir "$mnt" "$extract" 2>/dev/null || true
+    log_missing "vendorfw/firmware.cpio on ESP $dev is damaged; vendor firmware was not staged" damaged
+fi
 umount "$mnt"
 rmdir "$mnt" 2>/dev/null || true
 

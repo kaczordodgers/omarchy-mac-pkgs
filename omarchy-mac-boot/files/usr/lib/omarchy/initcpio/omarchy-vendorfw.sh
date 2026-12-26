@@ -5,6 +5,13 @@ record=${OMARCHY_VENDORFW_STAGED:-/run/omarchy-vendorfw-initrd.staged}
 dst=${OMARCHY_VENDORFW_SYSROOT_DEST:-/sysroot/lib/firmware/vendor}
 proc_mounts=${OMARCHY_VENDORFW_PROC_MOUNTS:-/proc/mounts}
 vendorfw_dir=${OMARCHY_VENDORFW_DIR:-/vendorfw}
+status=${OMARCHY_VENDORFW_STATUS:-/run/omarchy-vendorfw-initrd.status}
+
+# The early helper could not unpack firmware.cpio, and it is still the same
+# damaged file.
+if grep -qx damaged "$status" 2>/dev/null; then
+    exit 0
+fi
 
 # Reuse the firmware already staged before cryptsetup instead of remounting
 # the ESP, re-extracting firmware.cpio, and leaking /run/omarchy-vendorfw-extract.
