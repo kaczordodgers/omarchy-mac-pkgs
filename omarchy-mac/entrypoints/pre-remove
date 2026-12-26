@@ -5,7 +5,8 @@
 # added. For Steam that is the FEX launcher, which depends on Steam, and the
 # desktop entry the launcher wrote for the user (one the user changed to run
 # something else stays), and the x86 Steam client FEX ran, which the remover's
-# own Steam cleanup does not know. Nothing to undo is a success.
+# own Steam cleanup does not know. Aurora's Steam keeps its client and games in
+# a folder of its own, which goes too. Nothing to undo is a success.
 
 set -euo pipefail
 
@@ -26,5 +27,18 @@ if [[ $1 == "steam" ]] && omarchy-hw-apple-silicon; then
   if [[ -f $desktop && ! -L $desktop ]] && grep -q 'omarchy-launch-steam' "$desktop"; then
     rm -f -- "$desktop"
   fi
-  rm -rf -- "$HOME/.local/share/fex-steam"
+  # The remover stops Steam only after this hook, and a running Steam would
+  # write its data back.
+  steam_processes='steam|steamwebhelper'
+  if pkill -u "$EUID" -x "$steam_processes"; then
+    for ((i = 0; i < 50; i++)); do
+      pgrep -u "$EUID" -x "$steam_processes" >/dev/null || break
+      sleep 0.2
+    done
+    pkill -KILL -u "$EUID" -x "$steam_processes" || true
+  fi
+  state=${XDG_STATE_HOME:-$HOME/.local/state}
+  rm -rf -- "$HOME/.local/share/fex-steam" \
+    "$HOME/.local/share/Steam-ARM64" "$HOME/.local/share/Steam-ARM64.partial" \
+    "$HOME/.cache/aurora-steam-native" "$state/aurora-steam-native" "$state/aurora-steam-native4k"
 fi

@@ -24,6 +24,13 @@ for command in sudo omarchy-pkg-drop omarchy-launch-steam omarchy-hw-platform; d
   esac
   printf '#!/bin/bash\n%s\n' "$body" >"$work/bin/$command"
 done
+cat >"$work/bin/pkill" <<'STUB'
+#!/bin/bash
+[[ -e $STEAM_RUNNING ]] || exit 1
+[[ -e $HOME/.local/share/Steam-ARM64 ]] && touch "$STOPPED_FIRST"
+rm -f "$STEAM_RUNNING"
+STUB
+printf '#!/bin/bash\n[[ -e $STEAM_RUNNING ]]\n' >"$work/bin/pgrep"
 cat >"$work/bin/pacman" <<'STUB'
 #!/bin/bash
 echo "pacman $*" >>"$CALLS"
@@ -35,6 +42,7 @@ exit 0
 STUB
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH" CALLS="$work/calls" HOME="$work/home" OMARCHY_MAC_ROOT="$stage" XDG_RUNTIME_DIR="$work/no-session"
+export STEAM_RUNNING="$work/steam-running" STOPPED_FIRST="$work/stopped-first"
 unset XDG_CONFIG_HOME XDG_STATE_HOME
 post=$stage/usr/lib/omarchy/mac/post-install
 pre=$stage/usr/lib/omarchy/mac/pre-remove
@@ -96,9 +104,28 @@ for entry in "$post" "$pre"; do
     (( status == 2 )) || fail "${entry##*/} takes exactly one app: '$arguments'"
   done
 done
+aurora=("$HOME/.local/share/Steam-ARM64" "$HOME/.local/share/Steam-ARM64.partial" "$HOME/.cache/aurora-steam-native"
+  "$HOME/.local/state/aurora-steam-native" "$HOME/.local/state/aurora-steam-native4k")
+mkdir -p "${aurora[@]}" "$HOME/.local/share/Steam-other"
+touch "$STEAM_RUNNING"
+"$pre" steam
+for path in "${aurora[@]}"; do
+  [[ ! -e $path ]] || fail "pre-remove steam removes the client and games of Aurora's Steam" "$path"
+done
+[[ -e $STOPPED_FIRST ]] || fail 'Steam is stopped before its data goes'
+[[ -d $HOME/.local/share/Steam-other ]] || fail 'other folders stay'
+mkdir -p "$work/state/aurora-steam-native"
+XDG_STATE_HOME="$work/state" "$pre" steam
+[[ ! -e $work/state/aurora-steam-native ]] || fail "pre-remove steam follows XDG_STATE_HOME like Aurora's launcher"
+mkdir -p "$HOME/.local/share/Steam-ARM64"
+"$pre" firefox
+if FAIL_STATUS=1 "$pre" steam 2>/dev/null; then fail 'a failed launcher removal stops the removal'; fi
+[[ -d $HOME/.local/share/Steam-ARM64 ]] || fail 'the games stay for another app and when the removal stops'
+pass "pre-remove steam stops Steam, then removes the client and games of Aurora's Steam"
+
 printf '#!/bin/bash\nexit 1\n' >"$work/bin/omarchy-hw-apple-silicon"
 : >"$CALLS"
 INSTALLED="steam" "$post" steam
 "$pre" steam
-[[ ! -s $CALLS ]] || fail 'off Apple Silicon the Steam hooks do nothing' "$(cat "$CALLS")"
+[[ ! -s $CALLS && -d $HOME/.local/share/Steam-ARM64 ]] || fail 'off Apple Silicon the Steam hooks do nothing' "$(cat "$CALLS")"
 pass 'the app hooks take exactly one app, and the Steam ones re-check the platform'
