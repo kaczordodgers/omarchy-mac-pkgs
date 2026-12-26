@@ -204,9 +204,42 @@ stage_reset_unlock() {
   grub_add_rd_luks_key "$grub" "$uuid"
 }
 
+# Marks the old menu's entries while the boot files are rebuilt.
+RESET_MENU_MARK=" (before the reset)"
+
+# Replaces the menu with standard input, staged beside it: a power loss leaves
+# the old menu or the new one.
+write_limine_menu() {
+  local conf=$1 staged=$1.omarchy-reset
+  if cat >"$staged" && [[ -s $staged ]] && sync -f "$staged" && mv -f -- "$staged" "$conf"; then
+    return 0
+  fi
+  rm -f -- "$staged"
+  return 1
+}
+
+# The entries of a menu, marked, and without the identity by which the rebuild
+# would take one for its own. The rebuild replaces the UKI they name, so they
+# name it without its hash: Limine stops at one that does not match.
+marked_limine_entries() {
+  awk -v mark="$RESET_MENU_MARK" '
+    /^[[:space:]]*\/[^\/]/ {
+      entries = 1
+      sub(/[[:space:]]+$/, "")
+      if (substr($0, length($0) - length(mark) + 1) != mark) $0 = $0 mark
+    }
+    !entries { next }
+    { gsub(/machine-id=/, "previous-id=") }
+    tolower($0) ~ /^[[:space:]]*(image_)?path:[[:space:]]*boot\(\):\/efi\/linux\// { sub(/#[0-9A-Fa-f]*[[:space:]]*$/, "") }
+    { print }
+  ' "$1"
+}
+
 # The ESP's menu starts over from the factory root's template, so the previous
-# identity's entries (stale UKI hashes) do not survive the reset. Only the
-# history of machine-ids the old menu named goes: a shared ESP may hold other
+# identity's entries (stale UKI hashes) do not survive the reset. Until the
+# rebuild has added the factory root's entry they stay, marked: the template
+# has none, and a Mac that loses power must find one. Only the history of
+# machine-ids the old menu named goes: a shared ESP may hold other
 # installations' directories.
 reset_limine_menu() {
   local next=$1 esp=$2 conf template machine_id old_ids="" old_id
@@ -223,11 +256,23 @@ reset_limine_menu() {
     log_step "the factory root has no limine.conf template"
     return 1
   fi
-  cp -- "$template" "$conf" || return 1
+  {
+    cat -- "$template" && if [[ -f $conf ]]; then printf '\n' && marked_limine_entries "$conf"; fi
+  } >"$RESET_DIR/limine.conf" && write_limine_menu "$conf" <"$RESET_DIR/limine.conf" || return 1
   machine_id=$(cat "$next/etc/machine-id" 2>/dev/null) || true
   for old_id in $old_ids; do
     [[ $old_id == "$machine_id" ]] || rm -rf -- "${LIVE_BOOT:?}/${esp}$old_id" || return 1
   done
+}
+
+# The rebuilt menu has the factory root's entry: the marked ones go.
+drop_marked_limine_entries() {
+  local conf=$LIVE_BOOT/${1}limine.conf
+  [[ -f $conf ]] || return 0
+  awk -v mark="$RESET_MENU_MARK" '
+    /^[[:space:]]*\/[^\/]/ { drop = substr($0, length($0) - length(mark) + 1) == mark }
+    !drop { print }
+  ' "$conf" >"$RESET_DIR/limine.conf" && write_limine_menu "$conf" <"$RESET_DIR/limine.conf" && sync -f "$conf"
 }
 
 FACTORY_ROOT_BOUND=()
@@ -507,6 +552,9 @@ reset_prepare() {
   # must never leave phase=finished behind.
   if [[ -n $uuid ]]; then
     reopen_encrypt_state || refuse "Could not reopen the disk encryption state for the next owner."
+  fi
+  if limine_mac; then
+    drop_marked_limine_entries "$(esp_prefix "$esp")" || refuse "Could not finish the Limine menu."
   fi
   printf 'prepared=1\n' >>"$RESET_STATE" || refuse "Could not record the reset in /run/omarchy-mac-boot/reset."
 }

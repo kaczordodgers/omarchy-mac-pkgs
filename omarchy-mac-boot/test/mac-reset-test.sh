@@ -559,6 +559,35 @@ run reset-rollback || fail "the retried rollback completes" "$(cat "$test_tmp/er
 [[ $(boot_tree) == "$before" && ! -e $reset_dir ]] || fail "the retried rollback restores the first attempt's boot files"
 pass "restoring without staging room works, a partial restore keeps the rebuilt menu and the copies, and a retry finishes it"
 
+# A power loss during the rebuild finds the menu as it is at that moment: before
+# and after every command of the rebuild it boots a UKI that is on the ESP, with
+# no hash that a replaced one fails.
+cp "$stub_bin/chroot" "$test_tmp/chroot"
+cat >"$stub_bin/chroot" <<SH
+#!/bin/bash
+count=\$(find "$test_tmp/menus" -type f | wc -l)
+cp "$root/boot/efi/limine.conf" "$test_tmp/menus/\$count-before"
+"$test_tmp/chroot" "\$@" || exit
+cp "$root/boot/efi/limine.conf" "$test_tmp/menus/\$count-after"
+SH
+mkdir "$test_tmp/menus"
+limine_fixture
+printf 'timeout: 1\n' >"$next/usr/share/omarchy/default/limine/limine.conf"
+run reset-prepare "$next" "$root/dev/luks" || fail "prepare" "$(cat "$test_tmp/err")"
+mv "$test_tmp/chroot" "$stub_bin/chroot"
+[[ $(find "$test_tmp/menus" -type f | wc -l) == 4 ]] || fail "the menu is read around mkinitcpio and the boot update"
+for seen in "$test_tmp/menus"/*; do
+  first=$(awk '/^\/[^\/]/ { entry = 1 } entry && $1 == "path:" { print $2; exit }' "$seen")
+  [[ $first == "boot():/EFI/Linux/omarchy_linux-aurora.efi" && -f $root/boot/efi/${first#boot():} ]] ||
+    fail "the menu boots this Mac ${seen##*-} each step of the rebuild" "$(cat "$seen")"
+done
+! grep -q 'before the reset' "$menu" && [[ $(grep -c '^/' "$menu") == 1 ]] && grep -q "machine-id=$new_id" "$menu" &&
+  grep -Fxq 'timeout: 1' "$menu" || fail "only the factory root's entry is left in its template" "$(cat "$menu")"
+! compgen -G "$menu.*" >/dev/null || fail "no staged menu is left beside it"
+run reset-verify "$next" || fail "the finished menu verifies" "$(cat "$test_tmp/err")"
+run reset-rollback || fail "rollback" "$(cat "$test_tmp/err")"
+pass "the menu keeps an entry that boots through the whole rebuild"
+
 # The saved menu's UKI paths are read the way Limine reads them: any key case,
 # the image_path alias, comments ignored, and a path without a hash refused.
 probe=$test_tmp/probe
