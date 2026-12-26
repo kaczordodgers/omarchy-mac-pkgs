@@ -117,6 +117,9 @@ done
 mkdir -p "$work/state/aurora-steam-native"
 XDG_STATE_HOME="$work/state" "$pre" steam
 [[ ! -e $work/state/aurora-steam-native ]] || fail "pre-remove steam follows XDG_STATE_HOME like Aurora's launcher"
+mkdir -p "$work/current/state/aurora-steam-native"
+(cd "$work/current" && XDG_STATE_HOME=state "$pre" steam)
+[[ -d $work/current/state/aurora-steam-native ]] || fail 'a relative XDG_STATE_HOME deletes nothing in the current directory'
 mkdir -p "$HOME/.local/share/Steam-ARM64"
 "$pre" firefox
 if FAIL_STATUS=1 "$pre" steam 2>/dev/null; then fail 'a failed launcher removal stops the removal'; fi

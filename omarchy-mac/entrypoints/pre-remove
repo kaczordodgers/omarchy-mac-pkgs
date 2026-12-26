@@ -39,7 +39,9 @@ if [[ $1 == "steam" ]] && omarchy-hw-apple-silicon; then
   if [[ -f $desktop && ! -L $desktop ]] && grep -q 'omarchy-launch-steam' "$desktop"; then
     rm -f -- "$desktop"
   fi
-  state=${XDG_STATE_HOME:-$HOME/.local/state}
+  state=$HOME/.local/state
+  # Like the remover: a relative path would reach into the current directory.
+  [[ ${XDG_STATE_HOME:-} != /* ]] || state=$XDG_STATE_HOME
   rm -rf -- "$HOME/.local/share/fex-steam" \
     "$HOME/.local/share/Steam-ARM64" "$HOME/.local/share/Steam-ARM64.partial" \
     "$HOME/.cache/aurora-steam-native" "$state/aurora-steam-native" "$state/aurora-steam-native4k"
